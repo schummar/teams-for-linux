@@ -55,6 +55,11 @@ const {
   registerBackToCall,
   lockDocumentPictureInPictureWindow,
 } = require("./documentPictureInPicture");
+const {
+  isMeetingPopoutRequest,
+  meetingPopoutResponse,
+  setUpMeetingPopout,
+} = require("./meetingPopout");
 
 const DEFAULT_SCREEN_SHARING_THUMBNAIL_CONFIG = {
   enabled: true,
@@ -1201,6 +1206,11 @@ function onNewWindow(details) {
   if (isDocumentPictureInPictureRequest(details, config)) {
     return documentPictureInPictureWindows.windowOpenResponse(details);
   }
+  if (isMeetingPopoutRequest(details, config)) {
+    return meetingPopoutResponse(
+      iconChooser && TrayIconChooser.windowImage(iconChooser.getFile())
+    );
+  }
 
   // Breadcrumb for diagnosing which shape of popup the "sign in again"
   // banner opens (about:blank-then-navigate vs a direct login URL) — the two
@@ -1311,6 +1321,24 @@ function onWindowClosed() {
   app.quit();
 }
 
+// Keeps the unsandboxed PiP window and meeting pop-outs on about:blank
+// (documentPictureInPicture.js, meetingPopout.js) and in-app sign-in popups on
+// their sign-in hosts (openerWebPreferences.js).
+function guardChildWindows(webContents) {
+  webContents.on("did-create-window", (child, details) => {
+    if (isDocumentPictureInPictureRequest(details, config)) {
+      lockDocumentPictureInPictureWindow(child.webContents);
+    } else if (isMeetingPopoutRequest(details, config)) {
+      setUpMeetingPopout(child.webContents, webContents);
+      child.webContents.setWindowOpenHandler(onNewWindow);
+      // With that policy it can open the same windows.
+      guardChildWindows(child.webContents);
+    } else if (isInAppSignInUrl(details.url)) {
+      lockInAppSignInWindow(child.webContents);
+    }
+  });
+}
+
 function addEventHandlers() {
   customBackgroundService.initializeCustomBGServiceURL();
 
@@ -1328,15 +1356,7 @@ function addEventHandlers() {
   window.on("page-title-updated", onPageTitleUpdated);
   window.webContents.setWindowOpenHandler(onNewWindow);
   bindNavigationGuard(window.webContents);
-  // Keep the unsandboxed PiP window on about:blank (documentPictureInPicture.js)
-  // and in-app sign-in popups on their sign-in hosts (openerWebPreferences.js).
-  window.webContents.on("did-create-window", (child, details) => {
-    if (isDocumentPictureInPictureRequest(details, config)) {
-      lockDocumentPictureInPictureWindow(child.webContents);
-    } else if (isInAppSignInUrl(details.url)) {
-      lockInAppSignInWindow(child.webContents);
-    }
-  });
+  guardChildWindows(window.webContents);
   documentPictureInPictureWindows.watchOpener(window.webContents, config);
   window.webContents.session.webRequest.onBeforeRequest(
     { urls: ["https://*/*"] },
