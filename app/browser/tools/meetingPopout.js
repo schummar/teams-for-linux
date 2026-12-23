@@ -107,6 +107,7 @@ class MeetingPopout {
       if (this.#off || !WINDOW_ID.test(name) || !/^about:blank(\?|$)/.test(url)) {
         return open.call(win, url, name, ...rest);
       }
+      for (const popup of this.#popups) if (popup.closed) this.#popups.delete(popup);
       const popup = open.call(win, url, this.#framePrefix + name, ...rest);
       if (popup) this.#popups.add(popup);
       return popup;
@@ -126,7 +127,6 @@ class MeetingPopout {
 
   #tick() {
     try {
-      for (const popup of this.#popups) if (popup.closed) this.#popups.delete(popup);
       if (this.#meeting && !this.#poppingOut) this.#meeting.inCall = isInCall(this.#meeting.popup.document);
       if (!this.#off) this.#placeButton();
       else if (!this.#meeting) this.#win.clearInterval(this.#timer);
